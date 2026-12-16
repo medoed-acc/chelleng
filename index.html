@@ -1,0 +1,1216 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Лотерея Челленджей — Мечтатель PLAY</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --card: #141923;
+      --card-border: #252f42;
+      --accent: #f59e0b;
+      --accent-glow: rgba(245, 158, 11, 0.35);
+      --danger: #ef4444;
+      --success: #10b981;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body {
+      background: radial-gradient(circle at top, #182030 0%, var(--bg) 65%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 18px;
+      overflow-x: hidden;
+    }
+    .container { max-width: 1320px; margin: 0 auto; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 14px; background: rgba(20, 25, 35, 0.92); border: 1px solid var(--card-border);
+      padding: 16px 22px; border-radius: 16px; margin-bottom: 22px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+    }
+    .title-block h1 { font-size: 1.45rem; letter-spacing: 0.4px; color: #fff; }
+    .controls-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .token-box {
+      background: #0f131c; border: 1px solid var(--accent); padding: 8px 14px;
+      border-radius: 12px; display: flex; align-items: center; gap: 8px;
+      box-shadow: 0 0 15px var(--accent-glow);
+    }
+    .token-count { font-size: 1.25rem; font-weight: 800; color: var(--accent); }
+    .promo-group { display: flex; gap: 6px; }
+    input, textarea, select {
+      background: #0f131c; border: 1px solid var(--card-border); color: #fff;
+      padding: 8px 11px; border-radius: 10px; outline: none; font-size: 0.88rem; width: 100%;
+    }
+    input:focus, textarea:focus { border-color: var(--accent); }
+    button {
+      background: var(--accent); color: #000; border: none; padding: 8px 14px;
+      border-radius: 10px; font-weight: 700; cursor: pointer; transition: 0.2s; font-size: 0.88rem;
+    }
+    button:hover:not(:disabled) { filter: brightness(1.1); transform: translateY(-1px); }
+    button:disabled, input:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+    button.secondary { background: #1e293b; color: #fff; border: 1px solid var(--card-border); }
+    button.danger { background: var(--danger); color: #fff; }
+    button.success { background: var(--success); color: #000; }
+
+    /* Кастомный курсор-монетка */
+    #coinCursor {
+      position: fixed; width: 38px; height: 38px; border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, #fde047, #f59e0b 65%, #b45309);
+      border: 2px solid #fef08a; box-shadow: 0 4px 12px rgba(0,0,0,0.6);
+      color: #78350f; font-weight: 900; font-size: 16px;
+      display: none; justify-content: center; align-items: center;
+      pointer-events: none; z-index: 99999;
+      transform: translate(-50%, -50%) rotate(0deg);
+      transition: transform 0.08s ease, filter 0.15s ease;
+    }
+    #coinCursor.scratching {
+      transform: translate(-50%, -50%) rotate(-28deg) scale(0.92);
+    }
+    #coinCursor.empty {
+      filter: grayscale(1) opacity(0.6);
+    }
+
+    /* Полосы наград */
+    .tier-section { margin-bottom: 28px; }
+    .tier-header {
+      display: flex; align-items: center; gap: 10px; margin-bottom: 14px;
+      padding: 8px 14px; border-radius: 12px; background: rgba(20, 25, 35, 0.7);
+      border-left: 4px solid var(--accent);
+    }
+    .tier-5 .tier-header { border-left-color: #10b981; }
+    .tier-10 .tier-header { border-left-color: #f59e0b; }
+    .tier-12 .tier-header { border-left-color: #ef4444; }
+    .tier-header h2 { font-size: 1.15rem; }
+
+    /* Компактная сетка (-25%) */
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(235px, 1fr)); gap: 15px;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--card-border); border-radius: 14px;
+      overflow: hidden; display: flex; flex-direction: column; position: relative;
+      transition: border-color 0.25s, transform 0.2s;
+    }
+    .card.revealed { border-color: var(--success); }
+    .card.completed-card { border-color: #3b82f6; opacity: 0.92; }
+    .card-header {
+      padding: 8px 12px; background: rgba(0,0,0,0.3); display: flex;
+      justify-content: space-between; align-items: center; border-bottom: 1px solid var(--card-border);
+      font-size: 0.78rem;
+    }
+    .diff-badge {
+      font-weight: 700; padding: 2px 6px; border-radius: 5px;
+      background: rgba(239,68,68,0.2); color: #fca5a5;
+    }
+
+    /* 3D Flip контейнер */
+    .scratch-wrapper {
+      position: relative; width: 100%; height: 168px; user-select: none;
+      background: #0d1119; perspective: 1000px;
+    }
+    .flip-inner {
+      position: relative; width: 100%; height: 100%;
+      transition: transform 0.6s cubic-bezier(0.4, 0.2, 0.2, 1);
+      transform-style: preserve-3d;
+    }
+    .scratch-wrapper.is-revealed .flip-inner { cursor: pointer; }
+    .scratch-wrapper.flipped .flip-inner { transform: rotateY(180deg); }
+
+    .flip-front, .flip-back {
+      position: absolute; inset: 0; backface-visibility: hidden;
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      padding: 14px; text-align: center;
+    }
+    .flip-front h3 {
+      font-size: 1.25rem; font-weight: 800; color: var(--accent);
+      line-height: 1.25; text-transform: uppercase; letter-spacing: 0.4px;
+    }
+    .flip-hint {
+      position: absolute; bottom: 6px; font-size: 0.7rem; color: var(--muted); opacity: 0.75;
+    }
+    .flip-back {
+      background: #111827; transform: rotateY(180deg); overflow-y: auto;
+    }
+    .flip-back p {
+      font-size: 0.83rem; color: #e2e8f0; line-height: 1.38;
+    }
+
+    canvas.scratch-canvas, canvas.flakes-canvas {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      touch-action: none;
+    }
+    canvas.scratch-canvas { z-index: 5; cursor: none; transition: opacity 0.35s ease; }
+    canvas.flakes-canvas { z-index: 6; pointer-events: none; }
+
+    /* Блок подтверждения со ссылкой */
+    .proof-box {
+      padding: 8px 10px; background: rgba(0,0,0,0.22); border-top: 1px solid var(--card-border);
+      display: flex; gap: 5px; align-items: center;
+    }
+    .proof-box input { padding: 5px 8px; font-size: 0.78rem; border-radius: 7px; }
+    .proof-box button { padding: 5px 9px; font-size: 0.78rem; border-radius: 7px; white-space: nowrap; }
+
+    .card-footer {
+      padding: 7px 10px; background: rgba(0,0,0,0.35); border-top: 1px solid var(--card-border);
+      display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 0.76rem;
+    }
+
+    /* Админ панель */
+    #adminPanel {
+      display: none; background: #131824; border: 1px solid var(--accent);
+      border-radius: 16px; padding: 18px; margin-bottom: 22px;
+    }
+    .admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 12px; }
+    .admin-box { background: #0d111a; padding: 12px; border-radius: 12px; border: 1px solid var(--card-border); }
+    .admin-box h3 { font-size: 0.95rem; margin-bottom: 8px; color: var(--accent); }
+
+    /* Полноэкранные эффекты (Видео + Canvas) */
+    #fxCanvas {
+      position: fixed; inset: 0; width: 100vw; height: 100vh;
+      pointer-events: none; z-index: 9998; display: none;
+    }
+    #fxOverlay {
+      position: fixed; inset: 0; z-index: 9999; pointer-events: none;
+      display: none; justify-content: center; align-items: center;
+      background: rgba(0,0,0,0.3);
+    }
+    #fxVideo {
+      max-width: 90vw; max-height: 85vh; border-radius: 16px;
+      box-shadow: 0 0 50px rgba(245,158,11,0.5);
+    }
+
+    /* Модалки */
+    .modal {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.78); z-index: 1000;
+      display: none; justify-content: center; align-items: center; padding: 16px;
+    }
+    .modal-content {
+      background: #141923; border: 1px solid var(--card-border); border-radius: 16px;
+      padding: 20px; width: 100%; max-width: 500px; max-height: 90vh; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .modal-content label { font-size: 0.82rem; color: var(--muted); margin-top: 2px; }
+    .toast {
+      position: fixed; bottom: 18px; right: 18px; background: #1e293b; color: #fff;
+      border-left: 4px solid var(--accent); padding: 10px 16px; border-radius: 10px;
+      z-index: 10000; box-shadow: 0 10px 25px rgba(0,0,0,0.5); display: none; font-size: 0.88rem;
+    }
+  </style>
+</head>
+<body>
+
+<div id="coinCursor">$</div>
+<canvas id="fxCanvas"></canvas>
+<div id="fxOverlay">
+  <video id="fxVideo" playsinline></video>
+</div>
+<div class="toast" id="toast"></div>
+
+<div class="container" id="mainContainer">
+  <header>
+    <div class="title-block">
+      <h1>🎯 Лотерея Челленджей — Мечтатель PLAY</h1>
+    </div>
+    <div class="controls-bar">
+      <div class="token-box">
+        <span>🪙 Монетки:</span>
+        <span class="token-count" id="tokenCount">...</span>
+      </div>
+      <button class="secondary" id="micBtn" onclick="toggleMic()">🎤 Микрофон (сдувать)</button>
+      <button class="secondary" onclick="blowAllFlakes(1.2)" title="Сдуть шелуху вручную">💨 Дунуть</button>
+      <div class="promo-group">
+        <input type="text" id="promoInput" placeholder="Промокод..." style="width: 135px;" />
+        <button onclick="redeemPromo()">Ввод</button>
+      </div>
+      <button class="secondary" onclick="toggleAdminModal()">⚙️ Админка</button>
+    </div>
+  </header>
+
+  <!-- АДМИН ПАНЕЛЬ -->
+  <section id="adminPanel">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <h2>🛠️ Панель управления</h2>
+      <div style="display:flex; gap:8px;">
+        <button class="secondary" onclick="openCompletedModal()">🏆 Выполненные билеты</button>
+        <button class="danger" onclick="logoutAdmin()">Выйти</button>
+      </div>
+    </div>
+    <div class="admin-grid">
+      <div class="admin-box">
+        <h3>🪙 Управление монетками и ПИН</h3>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button class="success" onclick="changeTokens(1)">+1 монетка</button>
+          <button class="success" onclick="changeTokens(3)">+3 монетки</button>
+          <button class="danger" onclick="setTokens(0)">Обнулить</button>
+        </div>
+        <div style="margin-top:10px; display:flex; gap:6px;">
+          <input type="text" id="newPinInput" placeholder="Новый ПИН-код" />
+          <button class="secondary" onclick="changePin()">Сменить</button>
+        </div>
+      </div>
+
+      <div class="admin-box">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <h3 style="margin:0;">🎟️ Одноразовые промокоды</h3>
+          <button class="danger" style="padding:4px 8px; font-size:0.75rem;" onclick="clearPromos()">🧹 Очистить</button>
+        </div>
+        <div style="display:flex; gap:6px; margin-bottom:8px;">
+          <input type="text" id="customPromoCode" placeholder="Код (напр. TANK)" />
+          <input type="number" id="customPromoTokens" value="1" min="1" max="10" style="width:65px;" />
+          <button onclick="createPromo()">Создать</button>
+        </div>
+        <div id="promoList" style="font-size:0.8rem; color:var(--muted); max-height:85px; overflow-y:auto;"></div>
+      </div>
+
+      <div class="admin-box">
+        <h3>⚙️ Действия с билетами</h3>
+        <div style="display:flex; flex-direction:column; gap:7px;">
+          <button class="success" onclick="openEditModal(null)">➕ Добавить новый билет</button>
+          <button class="secondary" onclick="resetAllCards()">🔄 Закрыть все билеты заново</button>
+          <button class="danger" id="deleteModeBtn" onclick="toggleDeleteMode()">🗑️ Режим удаления билетов: ВЫКЛ</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ПОЛОСЫ НАГРАД -->
+  <section class="tier-section tier-5">
+    <div class="tier-header">
+      <h2>💵 Награда за выполнение: $5</h2>
+    </div>
+    <div class="grid" id="grid-5"></div>
+  </section>
+
+  <section class="tier-section tier-10">
+    <div class="tier-header">
+      <h2>💰 Награда за выполнение: $10</h2>
+    </div>
+    <div class="grid" id="grid-10"></div>
+  </section>
+
+  <section class="tier-section tier-12">
+    <div class="tier-header">
+      <h2>🔥 Награда за выполнение: $12</h2>
+    </div>
+    <div class="grid" id="grid-12"></div>
+  </section>
+
+  <!-- СТОПКА ВЫПОЛНЕННЫХ -->
+  <section class="tier-section" id="completedSection" style="display:none;">
+    <div class="tier-header" style="border-left-color: #3b82f6;">
+      <h2>🏆 Выполненные лотереи (<span id="completedCount">0</span>)</h2>
+    </div>
+    <div class="grid" id="grid-completed"></div>
+  </section>
+</div>
+
+<!-- МОДАЛКА ПИН-КОДА -->
+<div class="modal" id="pinModal">
+  <div class="modal-content" style="max-width:360px;">
+    <h3>🔒 Авторизация</h3>
+    <input type="password" id="pinInput" placeholder="Введи ПИН-код" onkeydown="if(event.key==='Enter') checkPin()" />
+    <div style="display:flex; justify-content:flex-end; gap:8px;">
+      <button class="secondary" onclick="closeModal('pinModal')">Отмена</button>
+      <button onclick="checkPin()">Войти</button>
+    </div>
+  </div>
+</div>
+
+<!-- МОДАЛКА РЕДАКТИРОВАНИЯ БИЛЕТА -->
+<div class="modal" id="editModal">
+  <div class="modal-content">
+    <h3 id="editModalTitle">✏️ Редактировать билет</h3>
+    <input type="hidden" id="editId" />
+    <label>Название челленджа (крупно на лицевой стороне):</label>
+    <input type="text" id="editTitle" placeholder="Название челленджа" />
+    <label>Описание условий (на обратной стороне при клике):</label>
+    <textarea id="editDesc" rows="3" placeholder="Оружие, патроны, усложнение..."></textarea>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+      <div>
+        <label>Награда (полоса):</label>
+        <select id="editReward">
+          <option value="5">$5 (Базовый)</option>
+          <option value="10">$10 (Повышенный)</option>
+          <option value="12">$12 (Хардкор)</option>
+        </select>
+      </div>
+      <div>
+        <label>Сложность (0-100):</label>
+        <input type="number" id="editDiff" value="90" min="0" max="100" />
+      </div>
+    </div>
+
+    <label>1️⃣ Звуковой эффект при открытии (SFX MP3/WAV):</label>
+    <input type="file" id="editAudioFile" accept="audio/*" />
+
+    <label>2️⃣ Запись голоса с описанием задания (включится через 1.5 сек после эффекта):</label>
+    <input type="file" id="editVoiceFile" accept="audio/*" />
+
+    <label>🎬 Загрузка видеофайла (напр. Рико с базукой MP4/WebM):</label>
+    <input type="file" id="editVideoFile" accept="video/*" />
+    <div id="currentVideoStatus" style="font-size:0.75rem; color:var(--muted);"></div>
+
+    <label>✨ Встроенный полноэкранный спецэффект (JS-код на HTML5 Canvas):</label>
+    <textarea id="editCanvasCode" rows="4" style="font-family:monospace; font-size:0.78rem;" placeholder="// Доступны переменные canvas и ctx (2D-контекст на весь экран)
+// Пример: ctx.fillStyle='rgba(255,0,0,0.3)'; ctx.fillRect(0,0,canvas.width,canvas.height);"></textarea>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <button type="button" class="secondary" style="font-size:0.78rem; padding:6px 10px;" onclick="testCanvasCode()">▶ Тест Canvas-кода</button>
+      <button type="button" class="danger" style="font-size:0.78rem; padding:6px 10px;" onclick="clearMediaFlags()">🧹 Очистить видео/код</button>
+    </div>
+
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:8px;">
+      <button class="secondary" onclick="closeModal('editModal')">Отмена</button>
+      <button class="success" onclick="saveChallenge()">💾 Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<!-- МОДАЛКА ВЫПОЛНЕННЫХ (ДЛЯ АДМИНКИ) -->
+<div class="modal" id="completedModal">
+  <div class="modal-content" style="max-width:600px;">
+    <h3>🏆 Список выполненных билетов</h3>
+    <div id="completedModalList" style="display:flex; flex-direction:column; gap:8px; max-height:60vh; overflow-y:auto;"></div>
+    <div style="display:flex; justify-content:flex-end;">
+      <button class="secondary" onclick="closeModal('completedModal')">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const SUPABASE_URL = 'https://agcrmtbuhmbmjtldnxnp.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_sgs3KPJtsqwFTh0MiiIzgw_ssHzMbx-';
+  const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  let appState = { tokens: 1, admin_pin: '7777', global_anim_url: '' };
+  let challenges = [];
+  let isAdmin = false;
+  let deleteMode = false;
+  let startedCardIds = new Set();
+  let flakeSystems = {};
+  let clearMediaOnSave = false;
+
+  const DEFAULT_CHALLENGES = [
+    { sort_order: 1, reward_usd: 5, title: 'Комариный писк', description: 'Пистолет FN F57 на 5-м тире патронов. Красный рейд (Телецентр/Арсенал), соло против пачек, минимум 3 фрага.', difficulty: 84 },
+    { sort_order: 2, reward_usd: 5, title: 'Ворошиловский мясник', description: 'Винтовка M110 на дешёвых патронах BPZ (3-й тир). Пробития нет — только в лицо или по ногам. Соло, 3+ фрага.', difficulty: 86 },
+    { sort_order: 3, reward_usd: 5, title: 'Близорукий снайпер', description: 'Сайга-12 с оптическим прицелом 1x/4x. Красный рейд, соло против сквадов, минимум 3 фрага.', difficulty: 89 },
+    { sort_order: 4, reward_usd: 5, title: 'Повторение — мать учения', description: 'Легендарный камбэк: слабейший ПП Т-85 против фулок в Запретке. Соло против пачек, 3+ фрага.', difficulty: 90 },
+    { sort_order: 5, reward_usd: 10, title: 'Крылышки из KFC', description: 'Дробовик 12 калибра на зажигательных патронах «Дыхание дракона». Ослепляй и жги в упор! Соло, 3+ фрага.', difficulty: 91 },
+    { sort_order: 6, reward_usd: 10, title: 'Джонни Болтун', description: 'Постоянно включённый VOIP (нельзя молчать дольше 3 секунд!) + запрет на глушители. Соло, 3+ фрага.', difficulty: 93 },
+    { sort_order: 7, reward_usd: 10, title: 'А потом мне прострелили колено', description: 'Автоматический Glock 18C на экспансивках (Dum-Dum). Пилим фулок строго по ногам! Соло, 3+ фрага.', difficulty: 94 },
+    { sort_order: 8, reward_usd: 10, title: 'Привет, танкист', description: 'Самая тяжёлая броня 6-го тира + винтовка SJ16 (.338), но выстрел перебинжен с ЛКМ на Пробел! Соло, 3+ фрага.', difficulty: 95 },
+    { sort_order: 9, reward_usd: 12, title: 'Одноглазый Джо', description: 'Закрыта половина экрана (в OBS и в реале повязкой на глаз). Любое оружие, соло против пачек, 3+ фрага.', difficulty: 97 },
+    { sort_order: 10, reward_usd: 12, title: 'Бегите, я конченый', description: 'Только гранаты (хаешки) + тепловизор Т7, вообще без оружия (Дигл скинуть на старте). Соло, 3+ фрага.', difficulty: 99 },
+    { sort_order: 11, reward_usd: 12, title: 'Туберкулёз 12-го калибра', description: 'Газовые гранаты + дробовик на пуле 3-го тира. Обязательное условие: добивать врагов СТРОГО В ГРУДЬ! Соло, 3+ фрага.', difficulty: 100 }
+  ];
+
+  function parseMediaPayload(raw) {
+    if (!raw) return { video: '', code: '' };
+    if (raw.startsWith('{')) {
+      try {
+        const obj = JSON.parse(raw);
+        return { video: obj.video || '', code: obj.code || '' };
+      } catch (e) {
+        return { video: raw, code: '' };
+      }
+    }
+    return { video: raw, code: '' };
+  }
+
+  function packMediaPayload(video, code) {
+    if (!video && !code) return '';
+    if (!code) return video;
+    return JSON.stringify({ video: video || '', code: code || '' });
+  }
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.style.display = 'block';
+    setTimeout(() => t.style.display = 'none', 3200);
+  }
+
+  // КАСТОМНЫЙ КУРСОР-МОНЕТКА
+  const coinCursor = document.getElementById('coinCursor');
+  document.addEventListener('mousemove', (e) => {
+    if (coinCursor.style.display === 'flex') {
+      coinCursor.style.left = e.clientX + 'px';
+      coinCursor.style.top = e.clientY + 'px';
+    }
+  });
+  document.addEventListener('mousedown', () => coinCursor.classList.add('scratching'));
+  document.addEventListener('mouseup', () => coinCursor.classList.remove('scratching'));
+
+  // ЗВУК ЦАРАПАНЬЯ МОНЕТОЙ ПО БУМАГЕ И СЛОЮ
+  let audioCtx = null;
+  let lastScratchSound = 0;
+  function playScratchSound() {
+    const now = Date.now();
+    if (now - lastScratchSound < 65) return;
+    lastScratchSound = now;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+
+      const duration = 0.075;
+      const bufferSize = Math.floor(audioCtx.sampleRate * duration);
+      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+
+      let lastOut = 0.0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        lastOut = (lastOut + (0.18 * white)) / 1.18;
+        const env = Math.sin((i / bufferSize) * Math.PI);
+        data[i] = lastOut * env * 2.8;
+      }
+
+      const noise = audioCtx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 950 + Math.random() * 400;
+      filter.Q.value = 1.4;
+
+      const highShelf = audioCtx.createBiquadFilter();
+      highShelf.type = 'highshelf';
+      highShelf.frequency.value = 3200;
+      highShelf.gain.value = 4;
+
+      const gain = audioCtx.createGain();
+      gain.gain.value = 0.35;
+
+      noise.connect(filter);
+      filter.connect(highShelf);
+      highShelf.connect(gain);
+      gain.connect(audioCtx.destination);
+      noise.start();
+    } catch (e) {}
+  }
+
+  async function init() {
+    const { data: stateData } = await sb.from('app_state').select('*').eq('id', 1).single();
+    if (stateData) appState = stateData;
+    document.getElementById('tokenCount').textContent = appState.tokens;
+
+    let { data: list } = await sb.from('challenges').select('*').order('sort_order', { ascending: true });
+    if (!list || list.length === 0) {
+      await sb.from('challenges').insert(DEFAULT_CHALLENGES);
+      const res = await sb.from('challenges').select('*').order('sort_order', { ascending: true });
+      list = res.data || [];
+    }
+    challenges = list;
+    renderAll();
+    if (isAdmin) loadPromos();
+  }
+
+  function renderAll() {
+    const g5 = document.getElementById('grid-5');
+    const g10 = document.getElementById('grid-10');
+    const g12 = document.getElementById('grid-12');
+    const gComp = document.getElementById('grid-completed');
+    g5.innerHTML = ''; g10.innerHTML = ''; g12.innerHTML = ''; gComp.innerHTML = '';
+
+    flakeSystems = {};
+    let compCount = 0;
+
+    challenges.forEach((ch, idx) => {
+      const cardEl = buildCardElement(ch, idx);
+      if (ch.completed) {
+        gComp.appendChild(cardEl);
+        compCount++;
+      } else {
+        const rew = Number(ch.reward_usd) || 5;
+        if (rew === 12) g12.appendChild(cardEl);
+        else if (rew === 10) g10.appendChild(cardEl);
+        else g5.appendChild(cardEl);
+      }
+
+      if (!ch.revealed && !ch.completed) {
+        setupScratchAndFlakes(ch.id);
+      }
+    });
+
+    document.getElementById('completedCount').textContent = compCount;
+    document.getElementById('completedSection').style.display = compCount > 0 ? 'block' : 'none';
+  }
+
+  function buildCardElement(ch, idx) {
+    const card = document.createElement('div');
+    card.className = 'card' + (ch.revealed ? ' revealed' : '') + (ch.completed ? ' completed-card' : '');
+
+    const isFlippedAllowed = ch.revealed || ch.completed;
+
+    card.innerHTML = `
+      <div class="card-header">
+        <span style="font-weight:800; color:var(--muted);">#${idx + 1} • $${ch.reward_usd || 5}</span>
+        <span class="diff-badge">${ch.difficulty}/100</span>
+      </div>
+      <div class="scratch-wrapper ${isFlippedAllowed ? 'is-revealed' : ''}" id="wrap-${ch.id}" onclick="handleCardFlip(${ch.id})">
+        <div class="flip-inner">
+          <div class="flip-front">
+            <h3>${ch.title}</h3>
+            <span class="flip-hint">↻ Нажми, чтобы прочитать условия</span>
+          </div>
+          <div class="flip-back">
+            <p>${ch.description}</p>
+          </div>
+        </div>
+        ${!isFlippedAllowed ? `
+          <canvas class="scratch-canvas" id="canvas-${ch.id}"></canvas>
+          <canvas class="flakes-canvas" id="flakes-${ch.id}"></canvas>
+        ` : ''}
+      </div>
+      <div class="proof-box">
+        <input type="text" id="proof-input-${ch.id}" placeholder="Ссылка на клип..." value="${ch.proof_url || ''}" ${(!ch.revealed || ch.completed) ? 'disabled' : ''} />
+        <button class="success" onclick="completeChallenge(${ch.id})" ${(!ch.revealed || ch.completed) ? 'disabled' : ''}>
+          ${ch.completed ? '✔ Сдано' : 'Готово'}
+        </button>
+      </div>
+      <div class="card-footer">
+        <span style="color:${ch.completed ? '#60a5fa' : (ch.revealed ? 'var(--success)' : 'var(--muted)')};">
+          ${ch.completed ? '🏆 Выполнен' : (ch.revealed ? '✅ Открыт' : '🪙 Сотри монеткой')}
+        </span>
+        <div style="display:flex; gap:4px;" id="actions-${ch.id}">
+          ${isFlippedAllowed ? `<button class="secondary" style="padding:3px 7px; font-size:0.75rem;" onclick="event.stopPropagation(); triggerMedia(${ch.id})">🔊</button>` : ''}
+          ${isAdmin ? `<button class="secondary" style="padding:3px 7px; font-size:0.75rem;" onclick="event.stopPropagation(); openEditModal(${ch.id})">✏️</button>` : ''}
+          ${(isAdmin && deleteMode) ? `<button class="danger" style="padding:3px 7px; font-size:0.75rem;" onclick="event.stopPropagation(); deleteChallenge(${ch.id})">🗑️</button>` : ''}
+        </div>
+      </div>
+    `;
+    return card;
+  }
+
+  function handleCardFlip(id) {
+    const ch = challenges.find(c => c.id === id);
+    if (!ch || (!ch.revealed && !ch.completed)) return;
+    const wrap = document.getElementById(`wrap-${id}`);
+    if (wrap) wrap.classList.toggle('flipped');
+  }
+
+  function setupScratchAndFlakes(id) {
+    const canvas = document.getElementById(`canvas-${id}`);
+    const fCanvas = document.getElementById(`flakes-${id}`);
+    if (!canvas || !fCanvas) return;
+
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const fCtx = fCanvas.getContext('2d');
+    const w = 260, h = 168;
+    canvas.width = w; canvas.height = h;
+    fCanvas.width = w; fCanvas.height = h;
+
+    // Металлический защитный слой (заливка целиком без дыр)
+    ctx.globalCompositeOperation = 'source-over';
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#475569');
+    grad.addColorStop(0.5, '#cbd5e1');
+    grad.addColorStop(1, '#334155');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('🪙 СОТРИ МОНЕТКОЙ', w / 2, h / 2 - 4);
+    ctx.font = '11px sans-serif';
+    ctx.fillText('НАГРАДА: $' + (challenges.find(c => c.id === id)?.reward_usd || 5), w / 2, h / 2 + 15);
+
+    const flakes = [];
+    flakeSystems[id] = { flakes, fCtx, w, h };
+
+    let isDrawing = false;
+    let done = false;
+    let lockingInProgress = false;
+    let lastPos = null;
+
+    canvas.addEventListener('mouseenter', () => {
+      if (done) return;
+      coinCursor.style.display = 'flex';
+      const hasCoin = startedCardIds.has(id) || appState.tokens > 0;
+      coinCursor.classList.toggle('empty', !hasCoin);
+    });
+    canvas.addEventListener('mouseleave', () => {
+      coinCursor.style.display = 'none';
+      isDrawing = false;
+      lastPos = null;
+    });
+
+    function getPos(e) {
+      const r = canvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: ((clientX - r.left) / r.width) * w,
+        y: ((clientY - r.top) / r.height) * h
+      };
+    }
+
+    async function scratch(e) {
+      if (!isDrawing || done || lockingInProgress) return;
+      e.preventDefault();
+
+      if (!startedCardIds.has(id) && appState.tokens <= 0) {
+        showToast('❌ Нет монеток! Введи промокод или попроси админа.');
+        isDrawing = false;
+        lastPos = null;
+        return;
+      }
+
+      const pos = getPos(e);
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.lineWidth = 32;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      ctx.beginPath();
+      if (lastPos) {
+        ctx.moveTo(lastPos.x, lastPos.y);
+        ctx.lineTo(pos.x, pos.y);
+        ctx.stroke();
+      } else {
+        ctx.arc(pos.x, pos.y, 16, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      lastPos = pos;
+
+      playScratchSound();
+
+      // Генерируем шелуху, которая остаётся лежать на месте и НЕ пропадает
+      for (let i = 0; i < 2; i++) {
+        flakes.push({
+          x: pos.x + (Math.random() - 0.5) * 24,
+          y: pos.y + (Math.random() - 0.5) * 24,
+          vx: 0,
+          vy: 0,
+          size: 2 + Math.random() * 3.2,
+          rot: Math.random() * Math.PI * 2,
+          color: Math.random() > 0.4 ? '#e2e8f0' : '#94a3b8'
+        });
+      }
+      drawFlakes(id);
+
+      // Точный подсчёт стёртого процента по альфа-каналу (только реально стёртые пиксели alpha < 128)
+      const pixels = ctx.getImageData(0, 0, w, h).data;
+      let transparent = 0;
+      let totalSampled = 0;
+      for (let i = 3; i < pixels.length; i += 16) {
+        totalSampled++;
+        if (pixels[i] < 128) transparent++;
+      }
+      const percent = (transparent / totalSampled) * 100;
+
+      // Порог 5%: списываем 1 монетку и фиксируем билет
+      if (percent >= 5 && !startedCardIds.has(id)) {
+        lockingInProgress = true;
+        startedCardIds.add(id);
+        appState.tokens = Math.max(0, appState.tokens - 1);
+        document.getElementById('tokenCount').textContent = appState.tokens;
+        await sb.from('app_state').update({ tokens: appState.tokens }).eq('id', 1);
+        showToast('🪙 1 монетка списана! Билет зафиксирован за тобой.');
+        lockingInProgress = false;
+      }
+
+      // Порог 45%: полная очистка
+      if (percent >= 45) {
+        done = true;
+        isDrawing = false;
+        coinCursor.style.display = 'none';
+        finishReveal(id, canvas, fCanvas);
+      }
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+      if (done) return;
+      isDrawing = true;
+      lastPos = getPos(e);
+      scratch(e);
+    });
+    canvas.addEventListener('touchstart', (e) => {
+      if (done) return;
+      isDrawing = true;
+      lastPos = getPos(e);
+      scratch(e);
+    }, { passive: false });
+
+    const stopDraw = () => { isDrawing = false; lastPos = null; };
+    window.addEventListener('mouseup', stopDraw);
+    window.addEventListener('touchend', stopDraw);
+
+    canvas.addEventListener('mousemove', scratch);
+    canvas.addEventListener('touchmove', scratch, { passive: false });
+  }
+
+  function drawFlakes(id) {
+    const sys = flakeSystems[id];
+    if (!sys) return;
+    const { flakes, fCtx, w, h } = sys;
+    fCtx.clearRect(0, 0, w, h);
+    for (let i = flakes.length - 1; i >= 0; i--) {
+      const f = flakes[i];
+      fCtx.save();
+      fCtx.translate(f.x, f.y);
+      fCtx.rotate(f.rot);
+      fCtx.fillStyle = f.color;
+      fCtx.fillRect(-f.size / 2, -f.size / 2, f.size, f.size * 0.65);
+      fCtx.restore();
+    }
+  }
+
+  function blowAllFlakes(force = 1.0) {
+    Object.keys(flakeSystems).forEach(id => {
+      const sys = flakeSystems[id];
+      if (!sys || sys.flakes.length === 0) return;
+      const cx = sys.w / 2;
+      const cy = sys.h / 2;
+      sys.flakes.forEach(f => {
+        const dx = f.x - cx + (Math.random() - 0.5) * 10;
+        const dy = f.y - cy + (Math.random() - 0.5) * 10;
+        const dist = Math.hypot(dx, dy) || 1;
+        const speed = (14 + Math.random() * 16) * force;
+        f.vx = (dx / dist) * speed;
+        f.vy = (dy / dist) * speed;
+      });
+      animateBlow(id);
+    });
+  }
+
+  function animateBlow(id) {
+    const sys = flakeSystems[id];
+    if (!sys) return;
+    let steps = 0;
+    function step() {
+      steps++;
+      for (let i = sys.flakes.length - 1; i >= 0; i--) {
+        const f = sys.flakes[i];
+        f.x += f.vx;
+        f.y += f.vy;
+        f.rot += 0.25;
+        if (f.x < -10 || f.x > sys.w + 10 || f.y < -10 || f.y > sys.h + 10) {
+          sys.flakes.splice(i, 1);
+        }
+      }
+      drawFlakes(id);
+      if (sys.flakes.length > 0 && steps < 25) {
+        requestAnimationFrame(step);
+      }
+    }
+    requestAnimationFrame(step);
+  }
+
+  let micActive = false;
+  let micStream = null;
+  async function toggleMic() {
+    const btn = document.getElementById('micBtn');
+    if (micActive) {
+      micActive = false;
+      if (micStream) micStream.getTracks().forEach(t => t.stop());
+      btn.textContent = '🎤 Микрофон (сдувать)';
+      btn.classList.remove('success');
+      return;
+    }
+    try {
+      micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = ctx.createMediaStreamSource(micStream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      src.connect(analyser);
+      const dataArray = new Uint8Array(analyser.frequencyBinCount);
+      micActive = true;
+      btn.textContent = '🟢 Дуй в микрофон!';
+      btn.classList.add('success');
+
+      function detectBlow() {
+        if (!micActive) return;
+        analyser.getByteFrequencyData(dataArray);
+        let lowSum = 0;
+        for (let i = 0; i < 15; i++) lowSum += dataArray[i];
+        const avg = lowSum / 15;
+        if (avg > 115) {
+          blowAllFlakes(avg / 100);
+        }
+        requestAnimationFrame(detectBlow);
+      }
+      detectBlow();
+    } catch (e) {
+      showToast('❌ Не удалось получить доступ к микрофону. Используй кнопку «💨 Дунуть».');
+    }
+  }
+
+  async function finishReveal(id, canvas, fCanvas) {
+    canvas.style.opacity = '0';
+    setTimeout(() => { if (canvas) canvas.remove(); }, 350);
+
+    const ch = challenges.find(c => c.id === id);
+    if (ch) ch.revealed = true;
+
+    // Обновляем статус карточки точечно без перерисовки DOM, чтобы шелуха осталась лежать на карте
+    const wrap = document.getElementById(`wrap-${id}`);
+    if (wrap) {
+      wrap.classList.add('is-revealed');
+      const card = wrap.closest('.card');
+      if (card) {
+        card.classList.add('revealed');
+        const proofInput = document.getElementById(`proof-input-${id}`);
+        const proofBtn = proofInput?.nextElementSibling;
+        if (proofInput) proofInput.disabled = false;
+        if (proofBtn) proofBtn.disabled = false;
+
+        const footer = card.querySelector('.card-footer');
+        if (footer) {
+          footer.firstElementChild.style.color = 'var(--success)';
+          footer.firstElementChild.textContent = '✅ Открыт';
+        }
+        const actionsBox = document.getElementById(`actions-${id}`);
+        if (actionsBox && !actionsBox.querySelector('.sound-replay-btn')) {
+          const soundBtn = document.createElement('button');
+          soundBtn.className = 'secondary sound-replay-btn';
+          soundBtn.style.cssText = 'padding:3px 7px; font-size:0.75rem;';
+          soundBtn.textContent = '🔊';
+          soundBtn.onclick = (e) => { e.stopPropagation(); triggerMedia(id); };
+          actionsBox.prepend(soundBtn);
+        }
+      }
+    }
+
+    await sb.from('challenges').update({ revealed: true }).eq('id', id);
+    triggerMedia(id);
+  }
+
+  // БЕЗ ТРЯСКИ ЭКРАНА И БЕЗ ДЕФОЛТНОГО ЗВУКА ПРИ ОТКРЫТИИ (ИГРАЕТ ТОЛЬКО ЗАГРУЖЕННОЕ В АДМИНКЕ)
+  function triggerMedia(id) {
+    const ch = challenges.find(c => c.id === id);
+    if (!ch) return;
+
+    const playVoiceAfterDelay = () => {
+      if (ch.voice_url) {
+        setTimeout(() => {
+          const voiceAudio = new Audio(ch.voice_url);
+          voiceAudio.play().catch(() => {});
+        }, 1500);
+      }
+    };
+
+    if (ch.audio_url) {
+      const sfx = new Audio(ch.audio_url);
+      sfx.onended = playVoiceAfterDelay;
+      sfx.play().catch(() => playVoiceAfterDelay());
+    } else if (ch.voice_url) {
+      const voiceAudio = new Audio(ch.voice_url);
+      voiceAudio.play().catch(() => {});
+    }
+
+    const parsed = parseMediaPayload(ch.video_url);
+    const videoSrc = parsed.video || appState.global_anim_url;
+
+    if (videoSrc) {
+      const overlay = document.getElementById('fxOverlay');
+      const vid = document.getElementById('fxVideo');
+      vid.src = videoSrc;
+      overlay.style.display = 'flex';
+      vid.play().catch(() => {});
+      vid.onended = () => {
+        overlay.style.display = 'none';
+        vid.src = '';
+      };
+    }
+
+    if (parsed.code) {
+      runCustomCanvasEffect(parsed.code);
+    }
+  }
+
+  function runCustomCanvasEffect(codeStr) {
+    const canvas = document.getElementById('fxCanvas');
+    const ctx = canvas.getContext('2d');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    canvas.style.display = 'block';
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    try {
+      const fn = new Function('canvas', 'ctx', codeStr);
+      fn(canvas, ctx);
+    } catch (err) {
+      showToast('⚠️ Ошибка в Canvas-коде: ' + err.message);
+    }
+
+    clearTimeout(window._fxCanvasTimer);
+    window._fxCanvasTimer = setTimeout(() => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      canvas.style.display = 'none';
+    }, 5000);
+  }
+
+  function testCanvasCode() {
+    const code = document.getElementById('editCanvasCode').value.trim();
+    if (!code) return showToast('Вставь JS-код в поле выше для теста!');
+    runCustomCanvasEffect(code);
+  }
+
+  function clearMediaFlags() {
+    clearMediaOnSave = true;
+    document.getElementById('editCanvasCode').value = '';
+    document.getElementById('editVideoFile').value = '';
+    document.getElementById('currentVideoStatus').textContent = 'Видео и код будут очищены после нажатия «Сохранить».';
+  }
+
+  async function completeChallenge(id) {
+    const input = document.getElementById(`proof-input-${id}`);
+    const proof = input ? input.value.trim() : '';
+    if (!proof) {
+      showToast('⚠️ Вставь ссылку на клип/запись для подтверждения!');
+      return;
+    }
+    const ch = challenges.find(c => c.id === id);
+    if (ch) {
+      ch.completed = true;
+      ch.proof_url = proof;
+    }
+    await sb.from('challenges').update({ completed: true, proof_url: proof }).eq('id', id);
+    showToast('🏆 Челлендж засчитан и перенесён в выполненные!');
+    renderAll();
+  }
+
+  async function redeemPromo() {
+    const code = document.getElementById('promoInput').value.trim().toUpperCase();
+    if (!code) return;
+    const { data } = await sb.from('promo_codes').select('*').eq('code', code).single();
+    if (!data || data.used) {
+      showToast('❌ Промокод недействителен или уже использован!');
+      return;
+    }
+    await sb.from('promo_codes').update({ used: true }).eq('code', code);
+    appState.tokens += data.tokens_amount;
+    await sb.from('app_state').update({ tokens: appState.tokens }).eq('id', 1);
+    document.getElementById('tokenCount').textContent = appState.tokens;
+    document.getElementById('promoInput').value = '';
+    showToast(`🎉 Получено монеток: +${data.tokens_amount}`);
+    if (isAdmin) loadPromos();
+  }
+
+  function toggleAdminModal() {
+    if (isAdmin) {
+      const p = document.getElementById('adminPanel');
+      p.style.display = p.style.display === 'none' ? 'block' : 'none';
+    } else {
+      document.getElementById('pinModal').style.display = 'flex';
+    }
+  }
+  function closeModal(id) { document.getElementById(id).style.display = 'none'; }
+
+  function checkPin() {
+    const val = document.getElementById('pinInput').value;
+    if (val === appState.admin_pin) {
+      isAdmin = true;
+      closeModal('pinModal');
+      document.getElementById('adminPanel').style.display = 'block';
+      document.getElementById('pinInput').value = '';
+      loadPromos();
+      renderAll();
+      showToast('🔓 Админ-режим включён');
+    } else {
+      showToast('❌ Неверный ПИН-код');
+    }
+  }
+
+  function logoutAdmin() {
+    isAdmin = false;
+    deleteMode = false;
+    document.getElementById('adminPanel').style.display = 'none';
+    renderAll();
+  }
+
+  function toggleDeleteMode() {
+    deleteMode = !deleteMode;
+    const btn = document.getElementById('deleteModeBtn');
+    btn.textContent = deleteMode ? '🗑️ Режим удаления билетов: ВКЛ' : '🗑️ Режим удаления билетов: ВЫКЛ';
+    renderAll();
+  }
+
+  async function deleteChallenge(id) {
+    if (!confirm('Точно удалить этот билет навсегда?')) return;
+    await sb.from('challenges').delete().eq('id', id);
+    challenges = challenges.filter(c => c.id !== id);
+    renderAll();
+    showToast('🗑️ Билет удалён');
+  }
+
+  async function changeTokens(delta) {
+    appState.tokens = Math.max(0, appState.tokens + delta);
+    document.getElementById('tokenCount').textContent = appState.tokens;
+    await sb.from('app_state').update({ tokens: appState.tokens }).eq('id', 1);
+    showToast(`🪙 Баланс: ${appState.tokens}`);
+  }
+
+  async function setTokens(val) {
+    appState.tokens = val;
+    document.getElementById('tokenCount').textContent = appState.tokens;
+    await sb.from('app_state').update({ tokens: appState.tokens }).eq('id', 1);
+    showToast('🪙 Монетки обнулены');
+  }
+
+  async function changePin() {
+    const np = document.getElementById('newPinInput').value.trim();
+    if (np.length < 4) return showToast('Минимум 4 символа');
+    appState.admin_pin = np;
+    await sb.from('app_state').update({ admin_pin: np }).eq('id', 1);
+    document.getElementById('newPinInput').value = '';
+    showToast('✅ ПИН обновлён');
+  }
+
+  async function createPromo() {
+    const code = (document.getElementById('customPromoCode').value.trim() || ('ABI-' + Math.floor(1000 + Math.random() * 9000))).toUpperCase();
+    const amount = parseInt(document.getElementById('customPromoTokens').value) || 1;
+    await sb.from('promo_codes').insert({ code, tokens_amount: amount, used: false });
+    document.getElementById('customPromoCode').value = '';
+    loadPromos();
+    showToast(`🎟️ Код ${code} создан`);
+  }
+
+  async function loadPromos() {
+    const { data } = await sb.from('promo_codes').select('*');
+    const box = document.getElementById('promoList');
+    if (!data || data.length === 0) {
+      box.innerHTML = 'Нет промокодов';
+      return;
+    }
+    box.innerHTML = data.map(p => `<div><b>${p.code}</b> (+${p.tokens_amount}) — ${p.used ? '❌' : '✅'}</div>`).join('');
+  }
+
+  async function clearPromos() {
+    if (!confirm('Удалить все промокоды из списка?')) return;
+    await sb.from('promo_codes').delete().neq('code', '');
+    await loadPromos();
+    showToast('🧹 Список промокодов очищен');
+  }
+
+  async function resetAllCards() {
+    await sb.from('challenges').update({ revealed: false, completed: false, proof_url: '' }).neq('id', 0);
+    startedCardIds.clear();
+    await init();
+    showToast('🔄 Все билеты снова закрыты!');
+  }
+
+  function openCompletedModal() {
+    const list = challenges.filter(c => c.completed);
+    const box = document.getElementById('completedModalList');
+    if (list.length === 0) {
+      box.innerHTML = '<p style="color:var(--muted);">Пока нет выполненных билетов.</p>';
+    } else {
+      box.innerHTML = list.map(c => `
+        <div style="background:#0d111a; padding:10px; border-radius:10px; border:1px solid var(--card-border); display:flex; justify-content:space-between; align-items:center; gap:10px;">
+          <div>
+            <b>${c.title}</b> ($${c.reward_usd || 5})<br/>
+            <a href="${c.proof_url}" target="_blank" style="color:#60a5fa; font-size:0.82rem; word-break:break-all;">${c.proof_url}</a>
+          </div>
+          <button class="secondary" style="font-size:0.78rem; padding:5px 8px;" onclick="restoreChallenge(${c.id})">Вернуть</button>
+        </div>
+      `).join('');
+    }
+    document.getElementById('completedModal').style.display = 'flex';
+  }
+
+  async function restoreChallenge(id) {
+    await sb.from('challenges').update({ completed: false }).eq('id', id);
+    await init();
+    openCompletedModal();
+    showToast('↩️ Билет возвращён в активные');
+  }
+
+  async function uploadFileToCloud(file) {
+    const fileName = `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9.]/g, '_')}`;
+    const { error } = await sb.storage.from('media').upload(fileName, file);
+    if (error) {
+      showToast('❌ Ошибка загрузки файла');
+      return '';
+    }
+    const { data } = sb.storage.from('media').getPublicUrl(fileName);
+    return data.publicUrl;
+  }
+
+  function openEditModal(id) {
+    clearMediaOnSave = false;
+    document.getElementById('editAudioFile').value = '';
+    document.getElementById('editVoiceFile').value = '';
+    document.getElementById('editVideoFile').value = '';
+
+    if (id) {
+      const ch = challenges.find(c => c.id === id);
+      const parsed = parseMediaPayload(ch.video_url);
+      document.getElementById('editModalTitle').textContent = '✏️ Редактировать билет';
+      document.getElementById('editId').value = ch.id;
+      document.getElementById('editTitle').value = ch.title;
+      document.getElementById('editDesc').value = ch.description;
+      document.getElementById('editReward').value = ch.reward_usd || 5;
+      document.getElementById('editDiff').value = ch.difficulty;
+      document.getElementById('editCanvasCode').value = parsed.code;
+      document.getElementById('currentVideoStatus').textContent = parsed.video ? '✅ Видео уже прикреплено к билету' : 'Видео не загружено';
+    } else {
+      document.getElementById('editModalTitle').textContent = '➕ Новый билет';
+      document.getElementById('editId').value = '';
+      document.getElementById('editTitle').value = '';
+      document.getElementById('editDesc').value = '';
+      document.getElementById('editReward').value = 5;
+      document.getElementById('editDiff').value = 90;
+      document.getElementById('editCanvasCode').value = '';
+      document.getElementById('currentVideoStatus').textContent = '';
+    }
+    document.getElementById('editModal').style.display = 'flex';
+  }
+
+  async function saveChallenge() {
+    const id = document.getElementById('editId').value;
+    const title = document.getElementById('editTitle').value.trim();
+    const description = document.getElementById('editDesc').value.trim();
+    const reward_usd = parseInt(document.getElementById('editReward').value) || 5;
+    const difficulty = parseInt(document.getElementById('editDiff').value) || 90;
+    const canvasCode = document.getElementById('editCanvasCode').value.trim();
+
+    if (!title) return showToast('Введи название!');
+    showToast('⏳ Сохраняем...');
+
+    const existing = id ? challenges.find(c => c.id == id) : null;
+    const oldParsed = existing ? parseMediaPayload(existing.video_url) : { video: '', code: '' };
+
+    let videoUrl = clearMediaOnSave ? '' : oldParsed.video;
+    const videoFile = document.getElementById('editVideoFile').files[0];
+    if (videoFile) {
+      const uploadedVid = await uploadFileToCloud(videoFile);
+      if (uploadedVid) videoUrl = uploadedVid;
+    }
+
+    const payload = {
+      title,
+      description,
+      reward_usd,
+      difficulty,
+      video_url: packMediaPayload(videoUrl, canvasCode)
+    };
+
+    const audioFile = document.getElementById('editAudioFile').files[0];
+    if (audioFile) payload.audio_url = await uploadFileToCloud(audioFile);
+
+    const voiceFile = document.getElementById('editVoiceFile').files[0];
+    if (voiceFile) payload.voice_url = await uploadFileToCloud(voiceFile);
+
+    if (id) {
+      await sb.from('challenges').update(payload).eq('id', id);
+    } else {
+      payload.sort_order = challenges.length + 1;
+      await sb.from('challenges').insert(payload);
+    }
+
+    closeModal('editModal');
+    await init();
+    showToast('✅ Сохранено!');
+  }
+
+  init();
+</script>
+</body>
+</html>
